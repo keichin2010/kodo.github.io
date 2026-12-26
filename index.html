@@ -1,0 +1,880 @@
+<!DOCTYPE html>
+<html lang="ja" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>コード判定ファインダー | Interactive Chord Finder</title>
+    <!-- Tailwind CSS CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Inter & Noto Sans JP -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=Noto+Sans+JP:wght@400;500;700&display=swap" rel="stylesheet">
+
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['"Inter"', '"Noto Sans JP"', 'sans-serif'],
+                    },
+                    colors: {
+                        studio: {
+                            bg: '#0b0e14',
+                            panel: '#131822',
+                            card: '#1a2230',
+                            border: '#263042',
+                            accent: '#3b82f6',
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+
+    <style>
+        body {
+            background-color: #0b0e14;
+            color: #f3f4f6;
+            overflow-x: hidden;
+        }
+
+        /* 12音ボタンの立体感と選択時グローエフェクト */
+        .note-btn {
+            transition: transform 0.12s cubic-bezier(0.22, 1, 0.36, 1), background 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+            user-select: none;
+            -webkit-tap-highlight-color: transparent;
+        }
+        .note-btn:active {
+            transform: scale(0.96);
+        }
+
+        /* 通常（未選択）状態：幹音系 */
+        .note-btn-natural {
+            background: linear-gradient(180deg, #1e2636 0%, #161d29 100%);
+            border: 1px solid #2e3a4e;
+            box-shadow: 0 4px 0 #0d121a, 0 6px 12px rgba(0, 0, 0, 0.35);
+        }
+        .note-btn-natural:hover {
+            border-color: #475569;
+            background: linear-gradient(180deg, #252f42 0%, #1b2332 100%);
+        }
+
+        /* 通常（未選択）状態：派生音系（# / ♭） */
+        .note-btn-accidental {
+            background: linear-gradient(180deg, #131822 0%, #0d1118 100%);
+            border: 1px solid #232c3d;
+            box-shadow: 0 4px 0 #070a0e, 0 6px 12px rgba(0, 0, 0, 0.45);
+        }
+        .note-btn-accidental:hover {
+            border-color: #3b485e;
+            background: linear-gradient(180deg, #1a212f 0%, #111620 100%);
+        }
+
+        /* 選択状態（通常構成音：ブルー） */
+        .note-btn.is-selected {
+            background: linear-gradient(180deg, #3b82f6 0%, #2563eb 100%);
+            border-color: #93c5fd;
+            color: #ffffff;
+            transform: translateY(2px);
+            box-shadow: 0 2px 0 #1d4ed8, 0 0 20px rgba(59, 130, 246, 0.55);
+        }
+
+        /* 選択状態（検出コードのルート音：エメラルドグリーン） */
+        .note-btn.is-root {
+            background: linear-gradient(180deg, #10b981 0%, #059669 100%);
+            border-color: #6ee7b7;
+            color: #ffffff;
+            transform: translateY(2px);
+            box-shadow: 0 2px 0 #047857, 0 0 22px rgba(16, 185, 129, 0.65);
+        }
+
+        .chord-title-glow {
+            text-shadow: 0 0 32px rgba(96, 165, 250, 0.3);
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col antialiased selection:bg-blue-500 selection:text-white">
+
+    <!-- ヘッダー -->
+    <header class="border-b border-gray-800/80 bg-studio-panel/90 backdrop-blur-md sticky top-0 z-30">
+        <div class="max-w-5xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
+            <div class="flex items-center gap-3">
+                <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-blue-500 to-indigo-600 flex items-center justify-center shadow-lg shadow-blue-500/20">
+                    <svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19V6l12-3v13M9 19c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zm12-3c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zM9 10l12-3"></path>
+                    </svg>
+                </div>
+                <div>
+                    <h1 class="text-base sm:text-lg font-bold tracking-tight text-white leading-tight">コード判定ファインダー</h1>
+                    <p class="text-[11px] text-gray-400 hidden sm:block">音名ボタンを選んで構成音からコード名を即座に検索</p>
+                </div>
+            </div>
+
+            <!-- 表記モード切替（B♭ / E♭ 表記 ⇔ A# / D# 表記） -->
+            <div class="flex items-center gap-1.5 bg-gray-900/90 p-1 rounded-xl border border-gray-800">
+                <button id="notationFlatBtn" type="button" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-blue-600 text-white transition-colors cursor-pointer">
+                    B♭ / E♭ 表記
+                </button>
+                <button id="notationSharpBtn" type="button" class="px-3 py-1.5 rounded-lg text-xs font-bold text-gray-400 hover:text-white transition-colors cursor-pointer">
+                    A# / D# 表記
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- メインコンテンツ -->
+    <main class="flex-1 max-w-5xl w-full mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-6">
+
+        <!-- 1. 【上部】12音ボタン入力パネル -->
+        <section class="bg-studio-panel border border-studio-border rounded-2xl p-5 sm:p-7 shadow-xl">
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-5">
+                <div>
+                    <h2 class="text-base font-bold text-white flex items-center gap-2">
+                        <svg class="w-5 h-5 text-blue-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 15l-2 5L9 9l11 4-5 2zm0 0l5 5M7.188 2.239l.777 2.897M5.136 7.965l-2.898-.777M13.95 4.05l-2.122 2.122m-5.657 5.656l-2.12 2.122"></path>
+                        </svg>
+                        12音ボタンパネル（タップでON / OFF）
+                    </h2>
+                    <p class="text-xs text-gray-400 mt-0.5">ボタンを押すと単音が鳴り、選択状態が切り替わります。</p>
+                </div>
+                <div class="flex items-center gap-3 text-xs text-gray-400">
+                    <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded bg-emerald-500 inline-block"></span>ルート音</span>
+                    <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded bg-blue-500 inline-block"></span>構成音</span>
+                </div>
+            </div>
+
+            <!-- 12個の大きな音名ボタン（英語音名のみ・中央配置） -->
+            <div id="noteButtonsGrid" class="grid grid-cols-3 sm:grid-cols-4 lg:grid-cols-6 gap-3 sm:gap-3.5">
+                <!-- JavaScriptで12個のボタンを生成 -->
+            </div>
+
+            <!-- アクションバー（和音を再生・クリア・選択数） -->
+            <div class="mt-5 pt-4 border-t border-gray-800/80 flex flex-wrap items-center justify-between gap-3">
+                <div class="flex items-center gap-2 text-xs text-gray-400">
+                    <span>選択中の音数:</span>
+                    <span id="selectedCountLabel" class="px-2.5 py-0.5 rounded-md bg-gray-800 text-gray-200 font-mono font-bold">0 音</span>
+                </div>
+
+                <div class="flex items-center gap-2.5">
+                    <button id="playChordBtn" type="button" disabled class="flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-bold bg-emerald-600 hover:bg-emerald-500 disabled:bg-gray-800 disabled:text-gray-500 disabled:cursor-not-allowed text-white shadow-lg shadow-emerald-600/20 disabled:shadow-none transition-all active:scale-95 cursor-pointer">
+                        <svg class="w-4 h-4" fill="currentColor" viewBox="0 0 20 20">
+                            <path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zM9.555 7.168A1 1 0 008 8v4a1 1 0 001.555.832l3-2a1 1 0 000-1.664l-3-2z" clip-rule="evenodd"></path>
+                        </svg>
+                        <span>和音を再生</span>
+                    </button>
+
+                    <button id="clearBtn" type="button" disabled class="flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-sm font-semibold bg-gray-800 hover:bg-gray-700 disabled:opacity-40 disabled:cursor-not-allowed text-gray-200 border border-gray-700 transition-all active:scale-95 cursor-pointer">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path>
+                        </svg>
+                        <span>クリア</span>
+                    </button>
+                </div>
+            </div>
+        </section>
+
+        <!-- 2. 【中部】判定結果ディスプレイカード（完全固定高さ・レイアウトシフト防止） -->
+        <section class="bg-studio-panel border border-studio-border rounded-2xl p-6 sm:p-7 shadow-2xl relative overflow-hidden h-[290px] sm:h-[268px] flex flex-col justify-between">
+            <!-- 背景グロー -->
+            <div id="resultAmbientGlow" class="absolute -top-24 -right-24 w-72 h-72 bg-blue-500/10 rounded-full blur-3xl pointer-events-none transition-opacity duration-300 opacity-20"></div>
+
+            <!-- 上段ヘッダー：ラベル ＆ ベース音（最低音）指定 -->
+            <div class="flex items-center justify-between gap-3 h-8 shrink-0">
+                <div class="flex items-center gap-2">
+                    <span class="w-2 h-2 rounded-full bg-blue-400"></span>
+                    <span class="text-xs font-bold uppercase tracking-wider text-gray-400">判定されたコード (DETECTED CHORD)</span>
+                </div>
+
+                <!-- ベース音（最低音）手動指定オプション（非表示時も高さを維持） -->
+                <div id="bassSelectorWrapper" class="invisible opacity-0 pointer-events-none transition-opacity duration-150 flex items-center gap-2 shrink-0">
+                    <label for="bassNoteSelect" class="text-xs text-gray-400 whitespace-nowrap">最低音(ベース):</label>
+                    <select id="bassNoteSelect" class="bg-gray-900 border border-gray-700 text-gray-200 text-xs font-bold rounded-lg px-2.5 py-1 focus:outline-none focus:border-blue-500 cursor-pointer">
+                        <option value="auto">自動判定</option>
+                    </select>
+                </div>
+            </div>
+
+            <!-- 中段：メインコード名＆日本語名称・構成音（固定高さ） -->
+            <div class="h-24 sm:h-28 flex flex-col justify-center text-center sm:text-left shrink-0">
+                <div id="mainChordTitle" class="text-3xl sm:text-5xl font-extrabold tracking-tight text-gray-600 transition-colors duration-150 h-14 sm:h-16 flex items-center justify-center sm:justify-start truncate">
+                    音を選択してください
+                </div>
+                <div id="mainChordSubtitle" class="mt-1 text-xs sm:text-sm font-medium text-gray-400 h-6 flex items-center justify-center sm:justify-start truncate">
+                    上の12音ボタンから構成音をタップして選びます
+                </div>
+            </div>
+
+            <!-- 下段：その他のコード候補（別解釈・転回形バッジ）固定高さフッター -->
+            <div class="pt-3 border-t border-gray-800/80 h-12 flex items-center justify-between gap-3 shrink-0 overflow-hidden">
+                <span class="text-xs font-semibold text-gray-400 shrink-0">別解釈・転回形:</span>
+                <div id="alternativeBadgesRow" class="flex-1 flex items-center gap-2 overflow-x-auto no-scrollbar py-0.5">
+                    <span class="text-xs text-gray-500">なし</span>
+                </div>
+            </div>
+        </section>
+
+        <!-- 3. 【下部】「もしかしてこのコード？」予測エリア -->
+        <section class="bg-studio-panel border border-studio-border rounded-2xl p-5 sm:p-6 shadow-xl">
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-3.5">
+                <div class="flex items-center gap-2">
+                    <span class="w-6 h-6 rounded-lg bg-amber-500/20 border border-amber-500/40 text-amber-300 flex items-center justify-center text-xs font-bold">?</span>
+                    <div>
+                        <h2 class="text-sm sm:text-base font-bold text-white leading-tight">もしかしてこのコード？</h2>
+                        <p class="text-[11px] text-gray-400">音が足りない時や一致しない時に、近いコード候補を提案します（タップで適用＆試聴）</p>
+                    </div>
+                </div>
+                <span id="suggestionCountBadge" class="text-xs font-mono px-2.5 py-0.5 rounded-full bg-gray-800 text-gray-400">0件</span>
+            </div>
+
+            <div id="suggestionsContainer" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                <div class="col-span-full py-6 text-center text-xs text-gray-500 bg-gray-900/40 rounded-xl border border-gray-800/60">
+                    音を選択すると、近いコードの予測候補がここに表示されます。
+                </div>
+            </div>
+        </section>
+
+    </main>
+
+    <!-- フッター -->
+    <footer class="border-t border-gray-800/80 py-4 text-center text-xs text-gray-500">
+        コード判定ファインダー &bull; Interactive Music Theory &amp; Chord Recognition Engine
+    </footer>
+
+    <!-- アプリケーションロジック -->
+    <script>
+        /**
+         * ============================================================================
+         * 1. 音楽理論データ定義 (MusicTheory)
+         * ============================================================================
+         */
+        const MusicTheory = {
+            NOTES: [
+                { pitch: 0,  sharp: 'C',  flat: 'C',  dual: 'C',       isAccidental: false },
+                { pitch: 1,  sharp: 'C#', flat: 'D♭', dual: 'C# / D♭', isAccidental: true  },
+                { pitch: 2,  sharp: 'D',  flat: 'D',  dual: 'D',       isAccidental: false },
+                { pitch: 3,  sharp: 'D#', flat: 'E♭', dual: 'D# / E♭', isAccidental: true  },
+                { pitch: 4,  sharp: 'E',  flat: 'E',  dual: 'E',       isAccidental: false },
+                { pitch: 5,  sharp: 'F',  flat: 'F',  dual: 'F',       isAccidental: false },
+                { pitch: 6,  sharp: 'F#', flat: 'G♭', dual: 'F# / G♭', isAccidental: true  },
+                { pitch: 7,  sharp: 'G',  flat: 'G',  dual: 'G',       isAccidental: false },
+                { pitch: 8,  sharp: 'G#', flat: 'A♭', dual: 'G# / A♭', isAccidental: true  },
+                { pitch: 9,  sharp: 'A',  flat: 'A',  dual: 'A',       isAccidental: false },
+                { pitch: 10, sharp: 'A#', flat: 'B♭', dual: 'A# / B♭', isAccidental: true  },
+                { pitch: 11, sharp: 'B',  flat: 'B',  dual: 'B',       isAccidental: false }
+            ],
+
+            CHORD_FORMULAS: [
+                // 3和音 (Triads)
+                { suffix: '',        nameJp: 'メジャー',               intervals: [0, 4, 7],        priority: 100 },
+                { suffix: 'm',       nameJp: 'マイナー',               intervals: [0, 3, 7],        priority: 99  },
+                { suffix: 'sus4',    nameJp: 'サスフォー',             intervals: [0, 5, 7],        priority: 88  },
+                { suffix: 'sus2',    nameJp: 'サスツー',               intervals: [0, 2, 7],        priority: 86  },
+                { suffix: 'dim',     nameJp: 'ディミニッシュ',         intervals: [0, 3, 6],        priority: 85  },
+                { suffix: 'aug',     nameJp: 'オーギュメント',         intervals: [0, 4, 8],        priority: 84  },
+                { suffix: '(♭5)',    nameJp: 'フラットファイブ',       intervals: [0, 4, 6],        priority: 72  },
+
+                // 4和音 (Sevenths & Sixths)
+                { suffix: '7',       nameJp: 'セブンス',               intervals: [0, 4, 7, 10],    priority: 95  },
+                { suffix: 'maj7',    nameJp: 'メジャーセブンス',       intervals: [0, 4, 7, 11],    priority: 94  },
+                { suffix: 'm7',      nameJp: 'マイナーセブンス',       intervals: [0, 3, 7, 10],    priority: 93  },
+                { suffix: 'mM7',     nameJp: 'マイナーメジャーセブンス', intervals: [0, 3, 7, 11],  priority: 78  },
+                { suffix: '6',       nameJp: 'シックス',               intervals: [0, 4, 7, 9],     priority: 82  },
+                { suffix: 'm6',      nameJp: 'マイナーシックス',       intervals: [0, 3, 7, 9],     priority: 80  },
+                { suffix: 'm7(♭5)',  nameJp: 'ハーフディミニッシュ',   intervals: [0, 3, 6, 10],    priority: 83  },
+                { suffix: 'dim7',    nameJp: 'ディミニッシュセブンス', intervals: [0, 3, 6, 9],     priority: 81  },
+                { suffix: '7sus4',   nameJp: 'セブンサスフォー',       intervals: [0, 5, 7, 10],    priority: 82  },
+                { suffix: 'aug7',    nameJp: 'オーギュメントセブンス', intervals: [0, 4, 8, 10],    priority: 75  },
+                { suffix: 'augM7',   nameJp: 'オーギュメントメジャー7th', intervals: [0, 4, 8, 11], priority: 73  },
+
+                // テンション・アドナインス (Add9 & Ninths)
+                { suffix: 'add9',    nameJp: 'アドナインス',           intervals: [0, 2, 4, 7],     priority: 87  },
+                { suffix: 'm(add9)', nameJp: 'マイナーアドナインス',   intervals: [0, 2, 3, 7],     priority: 85  },
+                { suffix: '9',       nameJp: 'ナインス',               intervals: [0, 2, 4, 7, 10], priority: 89  },
+                { suffix: 'maj9',    nameJp: 'メジャーナインス',       intervals: [0, 2, 4, 7, 11], priority: 88  },
+                { suffix: 'm9',      nameJp: 'マイナーナインス',       intervals: [0, 2, 3, 7, 10], priority: 87  },
+                { suffix: '6/9',     nameJp: 'シックスナインス',       intervals: [0, 2, 4, 7, 9],  priority: 79  },
+
+                // パワーコード (2音)
+                { suffix: '5',       nameJp: 'パワーコード (5th)',     intervals: [0, 7],           priority: 65  }
+            ],
+
+            INTERVAL_NAMES: {
+                0: 'R', 1: '♭9', 2: '9(2)', 3: 'm3', 4: 'M3', 5: '11(4)',
+                6: '♭5', 7: '5', 8: '#5', 9: '6(13)', 10: 'm7', 11: 'M7'
+            },
+
+            getNoteName(pitch, preferFlat = true) {
+                const n = this.NOTES[((pitch % 12) + 12) % 12];
+                return preferFlat ? n.flat : n.sharp;
+            }
+        };
+
+        /**
+         * ============================================================================
+         * 2. コード判定 ＆ 近似コード予測エンジン (ChordDetectorEngine)
+         * ============================================================================
+         */
+        const ChordDetectorEngine = {
+            /**
+             * 完全一致コードの判定と、「もしかしてこのコード？」予測候補の算出
+             */
+            analyze(selectedPitches, explicitBass = null, preferFlat = true) {
+                const uniquePitches = [...new Set(selectedPitches)].sort((a, b) => a - b);
+                const count = uniquePitches.length;
+
+                if (count === 0) {
+                    return {
+                        status: 'empty',
+                        primary: null,
+                        alternatives: [],
+                        suggestions: []
+                    };
+                }
+
+                // ベース音の決定（手動指定 > 最初に選択された音）
+                const activeBass = (explicitBass !== null && uniquePitches.includes(explicitBass))
+                    ? explicitBass
+                    : selectedPitches[0];
+
+                // 1音のみの場合
+                if (count === 1) {
+                    const p = uniquePitches[0];
+                    const noteName = MusicTheory.getNoteName(p, preferFlat);
+                    const suggestions = this.findSuggestions(uniquePitches, activeBass, preferFlat, new Set());
+                    return {
+                        status: 'single',
+                        primary: {
+                            name: `単音: ${noteName}`,
+                            subtitle: `あと1〜2音追加するとコードを判定します`,
+                            root: p,
+                            bass: p,
+                            notes: [p]
+                        },
+                        alternatives: [],
+                        suggestions
+                    };
+                }
+
+                // 完全一致コードの検索
+                const exactCandidates = [];
+                for (let root = 0; root < 12; root++) {
+                    if (!uniquePitches.includes(root)) continue;
+                    const relativeSet = new Set(uniquePitches.map(p => (p - root + 12) % 12));
+
+                    for (const formula of MusicTheory.CHORD_FORMULAS) {
+                        if (formula.intervals.length !== count) continue;
+                        if (!formula.intervals.every(iv => relativeSet.has(iv))) continue;
+
+                        const rootName = MusicTheory.getNoteName(root, preferFlat);
+                        const bassName = MusicTheory.getNoteName(activeBass, preferFlat);
+                        const isInversion = (activeBass !== root);
+
+                        const displayName = isInversion
+                            ? `${rootName}${formula.suffix} / ${bassName}`
+                            : `${rootName}${formula.suffix}`;
+
+                        const orderedNotes = formula.intervals.map(iv => (root + iv) % 12);
+                        const notesText = orderedNotes.map(n => MusicTheory.getNoteName(n, preferFlat)).join(' - ');
+
+                        const subtitle = isInversion
+                            ? `${formula.nameJp}（ベース音: ${bassName}） • 構成音: ${notesText}`
+                            : `${formula.nameJp} • 構成音: ${notesText}`;
+
+                        let score = formula.priority;
+                        if (!isInversion) score += 25;
+
+                        exactCandidates.push({
+                            name: displayName,
+                            baseName: `${rootName}${formula.suffix}`,
+                            subtitle,
+                            root,
+                            bass: activeBass,
+                            isInversion,
+                            notes: orderedNotes,
+                            score
+                        });
+                    }
+                }
+
+                exactCandidates.sort((a, b) => b.score - a.score);
+
+                const exactNamesSet = new Set(exactCandidates.map(c => c.baseName));
+                const suggestions = this.findSuggestions(uniquePitches, activeBass, preferFlat, exactNamesSet);
+
+                if (exactCandidates.length > 0) {
+                    return {
+                        status: 'matched',
+                        primary: exactCandidates[0],
+                        alternatives: exactCandidates.slice(1),
+                        suggestions
+                    };
+                }
+
+                // 一致するコードが見つからなかった場合
+                const notesText = uniquePitches.map(p => MusicTheory.getNoteName(p, preferFlat)).join(' - ');
+                return {
+                    status: 'unmatched',
+                    primary: {
+                        name: 'コード一致なし',
+                        subtitle: `選択中の音: ${notesText}（下の「もしかしてこのコード？」から近い候補を確認できます）`,
+                        root: -1,
+                        bass: activeBass,
+                        notes: uniquePitches
+                    },
+                    alternatives: [],
+                    suggestions
+                };
+            },
+
+            /**
+             * 「もしかしてこのコード？」用の近似コード探索アルゴリズム
+             * 選択された音と重なりが大きいコード（あと1〜2音足す、または1音入れ替えると成立するコード）を最大6件抽出
+             */
+            findSuggestions(selectedPitches, preferredBass, preferFlat, excludeBaseNames) {
+                const selectedSet = new Set(selectedPitches);
+                const selectedCount = selectedSet.size;
+                const scoredList = [];
+
+                for (let root = 0; root < 12; root++) {
+                    const rootName = MusicTheory.getNoteName(root, preferFlat);
+
+                    for (const formula of MusicTheory.CHORD_FORMULAS) {
+                        // パワーコード(2音)は単音選択時以外の予測ノイズになりやすいため除外（3和音以上を提案）
+                        if (formula.intervals.length < 3) continue;
+
+                        const baseName = `${rootName}${formula.suffix}`;
+                        if (excludeBaseNames.has(baseName)) continue;
+
+                        const chordNotes = formula.intervals.map(iv => (root + iv) % 12);
+                        const chordSet = new Set(chordNotes);
+
+                        // 一致音数・不足音（追加すべき音）・余分音（外すべき音）を計算
+                        const matchedNotes = chordNotes.filter(n => selectedSet.has(n));
+                        const missingNotes = chordNotes.filter(n => !selectedSet.has(n));
+                        const extraNotes = selectedPitches.filter(n => !chordSet.has(n));
+
+                        // 最低でも1音（2音以上選択時は2音）は共通している必要がある
+                        const minOverlap = selectedCount === 1 ? 1 : 2;
+                        if (matchedNotes.length < minOverlap) continue;
+
+                        // 編集距離（不足音 + 余分音）が大きすぎるものは除外
+                        const editDistance = missingNotes.length + extraNotes.length;
+                        if (editDistance > 2) continue;
+
+                        // スコア算出
+                        let score = (matchedNotes.length * 35) - (missingNotes.length * 16) - (extraNotes.length * 20) + (formula.priority * 0.25);
+
+                        // 最初に選んだ音（ベース音）やルート音が一致していれば優先度アップ
+                        if (root === preferredBass) score += 18;
+                        if (selectedSet.has(root)) score += 12;
+
+                        // アクションヒント（例: "+ G を追加" / "- F# で成立"）の作成
+                        const hintParts = [];
+                        if (missingNotes.length > 0) {
+                            const addStr = missingNotes.map(n => MusicTheory.getNoteName(n, preferFlat)).join(', ');
+                            hintParts.push(`+ ${addStr} を追加`);
+                        }
+                        if (extraNotes.length > 0) {
+                            const remStr = extraNotes.map(n => MusicTheory.getNoteName(n, preferFlat)).join(', ');
+                            hintParts.push(`- ${remStr} を外す`);
+                        }
+
+                        const notesStr = chordNotes.map(n => MusicTheory.getNoteName(n, preferFlat)).join(' - ');
+
+                        scoredList.push({
+                            name: baseName,
+                            nameJp: formula.nameJp,
+                            root,
+                            notes: chordNotes,
+                            notesStr,
+                            actionHint: hintParts.join(' / '),
+                            score
+                        });
+                    }
+                }
+
+                scoredList.sort((a, b) => b.score - a.score);
+                return scoredList.slice(0, 6);
+            }
+        };
+
+        /**
+         * ============================================================================
+         * 3. サウンドエンジン (ChordSynth)
+         * Web Audio API による単音＆和音プレビュー再生
+         * ============================================================================
+         */
+        const ChordSynth = {
+            ctx: null,
+
+            ensureContext() {
+                if (!this.ctx) {
+                    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+                    this.ctx = new AudioCtx();
+                }
+                if (this.ctx.state === 'suspended') {
+                    this.ctx.resume();
+                }
+            },
+
+            pitchToFreq(pitch, octave = 4) {
+                const midi = (octave + 1) * 12 + pitch;
+                return 440 * Math.pow(2, (midi - 69) / 12);
+            },
+
+            playSingle(pitch) {
+                this.ensureContext();
+                const now = this.ctx.currentTime;
+                const freq = this.pitchToFreq(pitch, 4);
+
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+
+                osc.type = 'triangle';
+                osc.frequency.setValueAtTime(freq, now);
+
+                gain.gain.setValueAtTime(0.001, now);
+                gain.gain.exponentialRampToValueAtTime(0.22, now + 0.02);
+                gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.45);
+
+                osc.connect(gain);
+                gain.connect(this.ctx.destination);
+
+                osc.start(now);
+                osc.stop(now + 0.46);
+            },
+
+            playChord(pitches, bassPitch = null) {
+                if (!pitches || pitches.length === 0) return;
+                this.ensureContext();
+
+                const now = this.ctx.currentTime;
+                const duration = 1.4;
+
+                const ordered = [...new Set(pitches)];
+                if (bassPitch !== null && ordered.includes(bassPitch)) {
+                    const idx = ordered.indexOf(bassPitch);
+                    ordered.splice(idx, 1);
+                    ordered.unshift(bassPitch);
+                }
+
+                let currentOctave = 3;
+                let prevPitch = -1;
+                const frequencies = ordered.map((p, i) => {
+                    if (i === 0) {
+                        currentOctave = (p >= 7) ? 3 : 4;
+                    } else if (p <= prevPitch) {
+                        currentOctave++;
+                    }
+                    prevPitch = p;
+                    return this.pitchToFreq(p, currentOctave);
+                });
+
+                const masterGain = this.ctx.createGain();
+                const perVoiceGain = 0.28 / Math.sqrt(frequencies.length);
+                masterGain.gain.setValueAtTime(0.001, now);
+                masterGain.gain.exponentialRampToValueAtTime(perVoiceGain, now + 0.04);
+                masterGain.gain.exponentialRampToValueAtTime(perVoiceGain * 0.65, now + 0.45);
+                masterGain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+                masterGain.connect(this.ctx.destination);
+
+                frequencies.forEach((freq, idx) => {
+                    const startTime = now + idx * 0.015;
+
+                    const osc1 = this.ctx.createOscillator();
+                    osc1.type = 'triangle';
+                    osc1.frequency.setValueAtTime(freq, startTime);
+
+                    const osc2 = this.ctx.createOscillator();
+                    const subGain = this.ctx.createGain();
+                    osc2.type = 'sine';
+                    osc2.frequency.setValueAtTime(freq * 2, startTime);
+                    subGain.gain.setValueAtTime(0.2, startTime);
+
+                    osc1.connect(masterGain);
+                    osc2.connect(subGain);
+                    subGain.connect(masterGain);
+
+                    osc1.start(startTime);
+                    osc2.start(startTime);
+                    osc1.stop(now + duration);
+                    osc2.stop(now + duration);
+                });
+            }
+        };
+
+        /**
+         * ============================================================================
+         * 4. アプリケーション状態 & UIコントローラー (ChordApp)
+         * ============================================================================
+         */
+        const ChordApp = {
+            state: {
+                selectedPitches: [],
+                explicitBass: null,
+                preferFlat: true,
+                lastPrimaryResult: null
+            },
+
+            dom: {},
+
+            init() {
+                this.cacheDOM();
+                this.renderNoteButtons();
+                this.bindEvents();
+                this.updateView();
+            },
+
+            cacheDOM() {
+                this.dom = {
+                    noteButtonsGrid: document.getElementById('noteButtonsGrid'),
+                    selectedCountLabel: document.getElementById('selectedCountLabel'),
+                    playChordBtn: document.getElementById('playChordBtn'),
+                    clearBtn: document.getElementById('clearBtn'),
+                    mainChordTitle: document.getElementById('mainChordTitle'),
+                    mainChordSubtitle: document.getElementById('mainChordSubtitle'),
+                    resultAmbientGlow: document.getElementById('resultAmbientGlow'),
+                    bassSelectorWrapper: document.getElementById('bassSelectorWrapper'),
+                    bassNoteSelect: document.getElementById('bassNoteSelect'),
+                    alternativeBadgesRow: document.getElementById('alternativeBadgesRow'),
+                    suggestionsContainer: document.getElementById('suggestionsContainer'),
+                    suggestionCountBadge: document.getElementById('suggestionCountBadge'),
+                    notationFlatBtn: document.getElementById('notationFlatBtn'),
+                    notationSharpBtn: document.getElementById('notationSharpBtn')
+                };
+            },
+
+            // 12音ボタンの生成（英語音名のみ・中央配置・ROOTバッジ枠付き）
+            renderNoteButtons() {
+                this.dom.noteButtonsGrid.innerHTML = '';
+
+                MusicTheory.NOTES.forEach(note => {
+                    const btn = document.createElement('button');
+                    btn.type = 'button';
+                    btn.dataset.pitch = note.pitch;
+                    btn.className = `note-btn ${note.isAccidental ? 'note-btn-accidental' : 'note-btn-natural'} relative rounded-2xl h-16 sm:h-20 px-2 flex items-center justify-center cursor-pointer focus:outline-none`;
+
+                    btn.innerHTML = `
+                        <span class="note-label text-xl sm:text-2xl font-extrabold tracking-tight leading-none">${note.dual}</span>
+                        <span class="root-badge hidden absolute top-1.5 right-2 text-[9px] font-black tracking-wider px-1.5 py-0.5 rounded bg-emerald-950/70 text-emerald-200 border border-emerald-400/40">ROOT</span>
+                    `;
+
+                    btn.addEventListener('click', () => this.togglePitch(note.pitch));
+                    this.dom.noteButtonsGrid.appendChild(btn);
+                });
+            },
+
+            bindEvents() {
+                this.dom.playChordBtn.addEventListener('click', () => {
+                    const bass = this.state.lastPrimaryResult ? this.state.lastPrimaryResult.bass : null;
+                    ChordSynth.playChord(this.state.selectedPitches, bass);
+                });
+
+                this.dom.clearBtn.addEventListener('click', () => {
+                    this.state.selectedPitches = [];
+                    this.state.explicitBass = null;
+                    this.updateView();
+                });
+
+                this.dom.bassNoteSelect.addEventListener('change', (e) => {
+                    const val = e.target.value;
+                    this.state.explicitBass = (val === 'auto') ? null : parseInt(val, 10);
+                    this.updateView();
+                });
+
+                this.dom.notationFlatBtn.addEventListener('click', () => {
+                    this.state.preferFlat = true;
+                    this.updateNotationButtonsUI();
+                    this.updateView();
+                });
+
+                this.dom.notationSharpBtn.addEventListener('click', () => {
+                    this.state.preferFlat = false;
+                    this.updateNotationButtonsUI();
+                    this.updateView();
+                });
+            },
+
+            updateNotationButtonsUI() {
+                if (this.state.preferFlat) {
+                    this.dom.notationFlatBtn.className = 'px-3 py-1.5 rounded-lg text-xs font-bold bg-blue-600 text-white transition-colors cursor-pointer';
+                    this.dom.notationSharpBtn.className = 'px-3 py-1.5 rounded-lg text-xs font-bold text-gray-400 hover:text-white transition-colors cursor-pointer';
+                } else {
+                    this.dom.notationSharpBtn.className = 'px-3 py-1.5 rounded-lg text-xs font-bold bg-blue-600 text-white transition-colors cursor-pointer';
+                    this.dom.notationFlatBtn.className = 'px-3 py-1.5 rounded-lg text-xs font-bold text-gray-400 hover:text-white transition-colors cursor-pointer';
+                }
+            },
+
+            togglePitch(pitch) {
+                const idx = this.state.selectedPitches.indexOf(pitch);
+                if (idx === -1) {
+                    this.state.selectedPitches.push(pitch);
+                    ChordSynth.playSingle(pitch);
+                } else {
+                    this.state.selectedPitches.splice(idx, 1);
+                    if (this.state.explicitBass === pitch) {
+                        this.state.explicitBass = null;
+                    }
+                }
+                this.updateView();
+            },
+
+            // 予測候補カードをワンタップした時に構成音を適用して試聴する
+            applySuggestedChord(suggestion) {
+                this.state.selectedPitches = [...suggestion.notes];
+                this.state.explicitBass = suggestion.root;
+                this.updateView();
+                ChordSynth.playChord(suggestion.notes, suggestion.root);
+            },
+
+            updateView() {
+                const { selectedPitches, explicitBass, preferFlat } = this.state;
+                const count = selectedPitches.length;
+                const hasSelection = count > 0;
+
+                // アクションバー更新
+                this.dom.selectedCountLabel.textContent = `${count} 音`;
+                this.dom.playChordBtn.disabled = !hasSelection;
+                this.dom.clearBtn.disabled = !hasSelection;
+
+                // 解析実行
+                const analysis = ChordDetectorEngine.analyze(selectedPitches, explicitBass, preferFlat);
+                this.state.lastPrimaryResult = analysis.primary;
+
+                const detectedRoot = (analysis.primary && analysis.primary.root !== -1) ? analysis.primary.root : -1;
+
+                // 1. 12音ボタンの状態更新
+                const buttons = this.dom.noteButtonsGrid.querySelectorAll('.note-btn');
+                buttons.forEach(btn => {
+                    const p = parseInt(btn.dataset.pitch, 10);
+                    const isSelected = selectedPitches.includes(p);
+                    const rootBadge = btn.querySelector('.root-badge');
+
+                    btn.classList.remove('is-selected', 'is-root');
+                    if (rootBadge) rootBadge.classList.add('hidden');
+
+                    if (isSelected) {
+                        if (p === detectedRoot && count >= 2) {
+                            btn.classList.add('is-root');
+                            if (rootBadge) rootBadge.classList.remove('hidden');
+                        } else {
+                            btn.classList.add('is-selected');
+                        }
+                    }
+                });
+
+                // 2. メインコード表示カードの更新（高さ固定維持）
+                if (analysis.status === 'empty') {
+                    this.dom.mainChordTitle.textContent = '音を選択してください';
+                    this.dom.mainChordTitle.className = 'text-3xl sm:text-5xl font-extrabold tracking-tight text-gray-600 transition-colors duration-150 h-14 sm:h-16 flex items-center justify-center sm:justify-start truncate';
+                    this.dom.mainChordSubtitle.textContent = '上の12音ボタンから構成音をタップして選びます';
+                    this.dom.mainChordSubtitle.className = 'mt-1 text-xs sm:text-sm font-medium text-gray-400 h-6 flex items-center justify-center sm:justify-start truncate';
+                    this.dom.resultAmbientGlow.style.opacity = '0.2';
+                } else if (analysis.status === 'unmatched') {
+                    this.dom.mainChordTitle.textContent = analysis.primary.name;
+                    this.dom.mainChordTitle.className = 'text-3xl sm:text-5xl font-extrabold tracking-tight text-amber-300/90 transition-colors duration-150 h-14 sm:h-16 flex items-center justify-center sm:justify-start truncate';
+                    this.dom.mainChordSubtitle.textContent = analysis.primary.subtitle;
+                    this.dom.mainChordSubtitle.className = 'mt-1 text-xs sm:text-sm font-medium text-amber-200/80 h-6 flex items-center justify-center sm:justify-start truncate';
+                    this.dom.resultAmbientGlow.style.opacity = '0.45';
+                } else {
+                    this.dom.mainChordTitle.textContent = analysis.primary.name;
+                    this.dom.mainChordTitle.className = 'text-4xl sm:text-6xl font-black tracking-tight text-white chord-title-glow transition-colors duration-150 h-14 sm:h-16 flex items-center justify-center sm:justify-start truncate';
+                    this.dom.mainChordSubtitle.textContent = analysis.primary.subtitle;
+                    this.dom.mainChordSubtitle.className = 'mt-1 text-xs sm:text-sm font-medium text-blue-300 h-6 flex items-center justify-center sm:justify-start truncate';
+                    this.dom.resultAmbientGlow.style.opacity = '0.85';
+                }
+
+                // 3. ベース音セレクター ＆ 別解釈バッジの更新
+                this.updateBassSelector(selectedPitches, explicitBass, preferFlat);
+                this.renderAlternativeBadges(analysis.alternatives);
+
+                // 4. 「もしかしてこのコード？」予測エリアの更新
+                this.renderSuggestions(analysis.suggestions, analysis.status, preferFlat);
+            },
+
+            updateBassSelector(selectedPitches, explicitBass, preferFlat) {
+                if (selectedPitches.length < 2) {
+                    this.dom.bassSelectorWrapper.classList.add('invisible', 'opacity-0', 'pointer-events-none');
+                    return;
+                }
+
+                this.dom.bassSelectorWrapper.classList.remove('invisible', 'opacity-0', 'pointer-events-none');
+                const firstNoteName = MusicTheory.getNoteName(selectedPitches[0], preferFlat);
+
+                let optionsHtml = `<option value="auto">自動 (${firstNoteName})</option>`;
+                selectedPitches.forEach(p => {
+                    const nName = MusicTheory.getNoteName(p, preferFlat);
+                    const selectedAttr = (explicitBass === p) ? 'selected' : '';
+                    optionsHtml += `<option value="${p}" ${selectedAttr}>${nName}</option>`;
+                });
+                this.dom.bassNoteSelect.innerHTML = optionsHtml;
+            },
+
+            renderAlternativeBadges(alternatives) {
+                if (!alternatives || alternatives.length === 0) {
+                    this.dom.alternativeBadgesRow.innerHTML = '<span class="text-xs text-gray-500">なし</span>';
+                    return;
+                }
+
+                this.dom.alternativeBadgesRow.innerHTML = '';
+                alternatives.forEach(alt => {
+                    const chip = document.createElement('button');
+                    chip.type = 'button';
+                    chip.title = `${alt.subtitle}（クリックで試聴）`;
+                    chip.className = 'shrink-0 px-2.5 py-1 rounded-lg bg-gray-800/90 hover:bg-blue-600/30 border border-gray-700 hover:border-blue-500/60 text-xs font-bold text-gray-200 transition-colors cursor-pointer';
+                    chip.textContent = alt.name;
+                    chip.addEventListener('click', () => {
+                        ChordSynth.playChord(alt.notes, alt.bass);
+                    });
+                    this.dom.alternativeBadgesRow.appendChild(chip);
+                });
+            },
+
+            renderSuggestions(suggestions, status, preferFlat) {
+                this.dom.suggestionCountBadge.textContent = `${suggestions.length}件`;
+
+                if (suggestions.length === 0) {
+                    this.dom.suggestionsContainer.innerHTML = `
+                        <div class="col-span-full py-6 text-center text-xs text-gray-500 bg-gray-900/40 rounded-xl border border-gray-800/60">
+                            ${status === 'empty' ? '音を選択すると、近いコードの予測候補がここに表示されます。' : '現在表示できる近似コード候補はありません。'}
+                        </div>
+                    `;
+                    return;
+                }
+
+                this.dom.suggestionsContainer.innerHTML = '';
+                suggestions.forEach(sug => {
+                    const card = document.createElement('button');
+                    card.type = 'button';
+                    card.className = 'text-left p-3.5 rounded-xl bg-studio-card/90 hover:bg-gray-800 border border-gray-800 hover:border-amber-500/50 transition-all flex items-center justify-between gap-3 group cursor-pointer active:scale-[0.98]';
+
+                    card.innerHTML = `
+                        <div class="min-w-0 flex-1">
+                            <div class="flex items-center gap-2">
+                                <span class="text-lg font-extrabold text-white group-hover:text-amber-300 transition-colors truncate">${sug.name}</span>
+                                <span class="text-[11px] text-gray-400 truncate">${sug.nameJp}</span>
+                            </div>
+                            <div class="text-[11px] font-mono text-gray-400 mt-0.5 truncate">構成音: ${sug.notesStr}</div>
+                            <div class="mt-1.5 inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-500/15 border border-amber-500/30 text-[11px] font-semibold text-amber-300">
+                                <span>${sug.actionHint}</span>
+                            </div>
+                        </div>
+                        <div class="shrink-0 w-8 h-8 rounded-lg bg-gray-800 group-hover:bg-amber-500 text-gray-400 group-hover:text-gray-950 flex items-center justify-center transition-colors" title="このコードを適用して試聴">
+                            <svg class="w-4 h-4" fill="currentColor" viewBox="0 0 20 20">
+                                <path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zM9.555 7.168A1 1 0 008 8v4a1 1 0 001.555.832l3-2a1 1 0 000-1.664l-3-2z" clip-rule="evenodd"></path>
+                            </svg>
+                        </div>
+                    `;
+
+                    card.addEventListener('click', () => this.applySuggestedChord(sug));
+                    this.dom.suggestionsContainer.appendChild(card);
+                });
+            }
+        };
+
+        window.addEventListener('DOMContentLoaded', () => ChordApp.init());
+    </script>
+</body>
+</html>
